@@ -137,7 +137,7 @@ class _FootballCrestRepository {
   static const Duration _missCooldown = Duration(minutes: 30);
   static final ValueNotifier<int> _revision = ValueNotifier<int>(0);
   static Timer? _persistDebounce;
-  static int _cacheGeneration = 0;
+  static final int _cacheGeneration = 0;
 
   static ValueNotifier<int> get revisionListenable => _revision;
 
@@ -169,33 +169,12 @@ class _FootballCrestRepository {
     await preferences.setString(_storageKey, jsonEncode(_cache));
   }
 
-  static Future<void> clearCache(SharedPreferences preferences) async {
-    _cacheGeneration += 1;
-    _persistDebounce?.cancel();
-    _pending.clear();
-    _cache.clear();
-    _missCache.clear();
-    await preferences.remove(_storageKey);
-    _revision.value += 1;
-  }
-
-  static List<String> cachedUrls() {
-    return _cache.values
-        .where((String value) => value.trim().isNotEmpty)
-        .toSet()
-        .toList();
-  }
-
   static String? cachedCrestUrlForTeam(String teamName) {
     final normalized = _normalizeKey(teamName);
     if (normalized.isEmpty) {
       return null;
     }
     return _cache[normalized];
-  }
-
-  static Future<String?> crestUrlForTeam(String teamName) {
-    return crestUrlForTeamWithContext(teamName);
   }
 
   /// Schedules a debounced persist so that rapid badge discoveries
@@ -823,7 +802,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
   String? _selectedSportFilter;
   String? _selectedLanguageFilter;
   String? _editingEntryId;
-  String? _activeEntryId;
   String? _activeEntryName;
   final ValueNotifier<String?> _focusedEntryNotifier =
       ValueNotifier<String?>(null);
@@ -841,9 +819,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
   int _nowScanTotal = 0;
   int _crestScanCompleted = 0;
   int _crestScanTotal = 0;
-  String? _crestScanCurrentTeam;
   bool _crestScanDismissed = false;
-  String? _status;
 
   static const String _dohKey = 'doh_enabled';
   static const String _externalPlayerPackageKey =
@@ -1040,9 +1016,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       if (recreateCount >= 1) {
         // Doppia protezione anti-loop: il lato nativo ha già il suo guard,
         // qui non riapriamo mai oltre il primo riavvio automatico.
-        setState(() {
-          _status = 'Canale momentaneamente offline, riprova più tardi.';
-        });
+
         return null;
       }
       await _openUrl(url, recreateCount: recreateCount + 1);
@@ -1299,7 +1273,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       _isScanningNowMode = false;
       _nowScanCompleted = 0;
       _nowScanTotal = 0;
-      _status = null;
     });
     _persistLists();
   }
@@ -1434,16 +1407,12 @@ class _VideoBHomePageState extends State<VideoBHomePage>
   }) async {
     final rawUrl = url.trim();
     if (rawUrl.isEmpty) {
-      setState(() {
-        _status = 'Inserisci un URL valido.';
-      });
       return;
     }
 
     try {
       final resolved = await _resolvePlayback(rawUrl);
       final playbackUrl = resolved['playbackUrl'] ?? rawUrl;
-      final resolvedUrl = resolved['resolvedUrl'] ?? rawUrl;
       final referer = resolved['referer'] ?? rawUrl;
       await _channel.invokeMethod<void>('openUrl', <String, dynamic>{
         'url': playbackUrl,
@@ -1459,30 +1428,20 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         return;
       }
       setState(() {
-        _activeEntryId = entryId;
         _activeEntryName = entryName;
-        _status = entryName == null
-            ? 'Apertura player interno...'
-            : resolvedUrl != rawUrl
-                ? 'Stream risolto: $entryName'
-                : 'In riproduzione: $entryName';
       });
     } on PlatformException catch (error) {
       if (!mounted) {
         return;
       }
       _showToastStatus(error.message ?? 'errore connessione video');
-      setState(() {
-        _status = error.message ?? 'errore connessione video';
-      });
+
     } catch (_) {
       if (!mounted) {
         return;
       }
       _showToastStatus('errore connessione video');
-      setState(() {
-        _status = 'errore connessione video';
-      });
+
     }
   }
 
@@ -1511,9 +1470,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
   }) async {
     final rawUrl = url.trim();
     if (rawUrl.isEmpty) {
-      setState(() {
-        _status = 'Inserisci un URL valido.';
-      });
+
       return;
     }
 
@@ -1530,31 +1487,22 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         return;
       }
       setState(() {
-        _activeEntryId = entryId;
         _activeEntryName = entryName;
-        _status = entryName == null
-            ? 'Apertura player esterno...'
-            : 'Player esterno: $entryName';
       });
     } on PlatformException catch (error) {
       if (!mounted) {
         return;
       }
       _showToastStatus(error.message ?? 'errore connessione video');
-      setState(() {
-        _status = error.message ?? 'errore connessione video';
-      });
+
     } catch (_) {
       if (!mounted) {
         return;
       }
       _showToastStatus('errore connessione video');
-      setState(() {
-        _status = 'errore connessione video';
-      });
+
     }
   }
-
 
   Future<List<String>> _extractLinksFromUrl(String url) async {
     final useDoh = _networkDohForUrl(url);
@@ -1569,15 +1517,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         .toList();
   }
 
-  static const Map<String, String> _sourceRequestHeaders = <String, String>{
-    'User-Agent':
-        'Mozilla/5.0 (Linux; Android 13; SM-S721B) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
-    'Accept': 'text/plain,text/html,application/xhtml+xml,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9,it;q=0.8',
-    'Cache-Control': 'no-cache',
-  };
-
   bool _networkDohForUrl(String url) {
     final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
     return _dohEnabled ||
@@ -1586,15 +1525,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         host == 'sportsoonline.click' ||
         host.endsWith('.sportsoonline.click');
   }
-
-  bool _isProtectedEmbed(String url) {
-    final host = Uri.tryParse(url.trim())?.host.toLowerCase() ?? '';
-    return host.endsWith('.dynbush.net') ||
-        host == 'dynbush.net' ||
-        Uri.tryParse(url.trim())?.path.startsWith('/e/') == true;
-  }
-
-  http.Client _createHttpClient() => http.Client();
 
   Future<void> _setDohEnabled(bool value) async {
     try {
@@ -1606,9 +1536,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         if (!mounted) {
           return;
         }
-        setState(() {
-          _status = value ? 'attivazione dns annullata' : 'disattivazione dns fallita';
-        });
+
         return;
       }
 
@@ -1617,9 +1545,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       }
       setState(() {
         _dohEnabled = value;
-        _status = value
-            ? 'dns 1.1.1.1 attivo, aggiornamento in corso...'
-            : 'dns 1.1.1.1 disattivo';
       });
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_dohKey, value);
@@ -1633,9 +1558,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         if (!mounted) {
           return;
         }
-        setState(() {
-          _status = 'dns attivo ma non ancora pronto';
-        });
+
         return;
       }
 
@@ -1644,9 +1567,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         if (!mounted) {
           return;
         }
-        setState(() {
-          _status = 'dns 1.1.1.1 attivo';
-        });
+
         return;
       }
       if (!mounted) {
@@ -1661,9 +1582,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       if (!mounted) {
         return;
       }
-      setState(() {
-        _status = 'errore attivazione dns';
-      });
+
     }
   }
 
@@ -1806,20 +1725,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       }
     }
     return (resolvedSourceUrl, entries, lastUpdate);
-  }
-
-  String _decodeRemoteText(List<int> bytes) {
-    final utf8Text = utf8.decode(bytes, allowMalformed: true);
-    final replacementCount = '�'.allMatches(utf8Text).length;
-    if (replacementCount <= 2) {
-      return utf8Text;
-    }
-
-    final latinText = latin1.decode(bytes);
-    if ('�'.allMatches(latinText).length < replacementCount) {
-      return latinText;
-    }
-    return utf8Text;
   }
 
   String _stripHtmlMarkup(String raw) {
@@ -2157,7 +2062,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       _isScanningNowMode = false;
       _nowScanCompleted = 0;
       _nowScanTotal = 0;
-      _status = 'Lista "$name" creata.';
       _editingEntryId = null;
       _entryNameController.clear();
       _entryUrlController.clear();
@@ -2333,7 +2237,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         _isScanningNowMode = false;
         _nowScanCompleted = 0;
         _nowScanTotal = 0;
-        _status = 'Lista "$_sportListName" selezionata.';
       });
       if (mounted) {
         Navigator.of(context).pop();
@@ -2417,9 +2320,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
 
   Future<void> _deleteList(_VideoList list) async {
     if (_videoLists.length == 1) {
-      setState(() {
-        _status = 'Deve rimanere almeno una lista.';
-      });
+
       return;
     }
 
@@ -2438,7 +2339,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       _editingEntryId = null;
       _entryNameController.clear();
       _entryUrlController.clear();
-      _status = 'Lista "${list.name}" eliminata.';
     });
 
     await _persistLists();
@@ -2572,9 +2472,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
     final sourceUrl = list.sourceUrl?.trim() ?? '';
     final shouldRestoreNowMode = _isNowMode || _isScanningNowMode;
     if (sourceUrl.isEmpty) {
-      setState(() {
-        _status = 'Questa lista non ha un URL sorgente valido.';
-      });
+
       return;
     }
 
@@ -2586,9 +2484,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       _nowScanTotal = 0;
       _crestScanCompleted = 0;
       _crestScanTotal = 0;
-      _crestScanCurrentTeam = null;
       _crestScanDismissed = false;
-      _status = 'Aggiornamento lista "${list.name}" in corso...';
     });
     if (keepFocusOnRefresh) {
       _requestRefreshImportedListFocus();
@@ -2613,9 +2509,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         _videoLists = _videoLists
             .map((_VideoList item) => item.id == list.id ? updatedList : item)
             .toList();
-        _status = importedEntries.isEmpty
-            ? 'errore connessione, provare ad attivare dns 1.1.1.1'
-            : 'Lista "${list.name}" aggiornata con ${importedEntries.length} link.';
       });
       if (importedEntries.isEmpty) {
         _showToastStatus('errore connessione, provare ad attivare dns 1.1.1.1');
@@ -2638,25 +2531,20 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       final message = detail == null || detail.isEmpty
           ? 'errore connessione, provare ad attivare dns 1.1.1.1'
           : 'Errore sorgente: $detail';
-      setState(() {
-        _status = message;
-      });
+
       _showToastStatus(message);
       _requestRefreshImportedListFocus();
     } on Exception {
       if (!mounted) {
         return;
       }
-      setState(() {
-        _status = 'errore connessione, provare ad attivare dns 1.1.1.1';
-      });
+
       _showToastStatus('errore connessione, provare ad attivare dns 1.1.1.1');
       _requestRefreshImportedListFocus();
     } finally {
       if (mounted) {
         setState(() {
           _isBusy = false;
-          _crestScanCurrentTeam = null;
         });
       }
     }
@@ -2674,16 +2562,13 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         setState(() {
           _crestScanCompleted = progress.completed;
           _crestScanTotal = progress.total;
-          _crestScanCurrentTeam = progress.currentTeam;
         });
       },
     );
     if (!mounted) {
       return;
     }
-    setState(() {
-      _crestScanCurrentTeam = null;
-    });
+
   }
 
   String _buildImportedEntryName(String url, int index) {
@@ -2742,9 +2627,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
     final url = _entryUrlController.text.trim();
 
     if (name.isEmpty || url.isEmpty) {
-      setState(() {
-        _status = 'Inserisci nome e URL prima di salvare.';
-      });
+
       return;
     }
 
@@ -2765,9 +2648,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       _videoLists = _videoLists
           .map((_VideoList item) => item.id == list.id ? updatedList : item)
           .toList();
-      _status = _editingEntryId == null
-          ? 'Link "$name" aggiunto alla lista.'
-          : 'Link "$name" aggiornato.';
       _editingEntryId = null;
       _entryNameController.clear();
       _entryUrlController.clear();
@@ -2797,19 +2677,9 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         _entryNameController.clear();
         _entryUrlController.clear();
       }
-      _status = 'Voce "${entry.name}" eliminata.';
     });
 
     await _persistLists();
-  }
-
-  void _clearEntryForm() {
-    setState(() {
-      _editingEntryId = null;
-      _entryNameController.clear();
-      _entryUrlController.clear();
-      _status = null;
-    });
   }
 
   Future<void> _editWithSystemEditor({
@@ -2837,13 +2707,8 @@ class _VideoBHomePageState extends State<VideoBHomePage>
         controller.text = value;
         controller.selection = TextSelection.collapsed(offset: value.length);
       });
-    } on PlatformException catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _status = error.message ?? 'Impossibile aprire l\'editor di sistema.';
-      });
+    } on PlatformException {
+      // L'editor di sistema non e disponibile: nessuna azione.
     }
   }
 
@@ -2976,7 +2841,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                       isExpanded: true,
                       isDense: true,
                       focusNode: _sportFilterFocusNode,
-                      value: _availableSports.contains(_selectedSportFilter)
+                      initialValue: _availableSports.contains(_selectedSportFilter)
                           ? _selectedSportFilter
                           : null,
                       decoration: InputDecoration(
@@ -3029,7 +2894,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                       isExpanded: true,
                       isDense: true,
                       focusNode: _languageFilterFocusNode,
-                      value:
+                      initialValue:
                           _availableLanguages.contains(_selectedLanguageFilter)
                               ? _selectedLanguageFilter
                               : null,
@@ -3077,7 +2942,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                     DropdownButtonFormField<String>(
                       isExpanded: true,
                       isDense: true,
-                      value: _selectedPlayerValue,
+                      initialValue: _selectedPlayerValue,
                       decoration: const InputDecoration(
                         labelText: 'Player',
                         isDense: true,
@@ -3159,14 +3024,8 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                               return null;
                             },
                           ),
-                          foregroundColor:
-                              WidgetStateProperty.resolveWith<Color?>(
-                            (Set<WidgetState> states) {
-                              if (states.contains(WidgetState.focused)) {
-                                return Colors.white;
-                              }
-                              return null;
-                            },
+                          foregroundColor: WidgetStateProperty.all<Color?>(
+                            Colors.white,
                           ),
                         ),
                         icon: const Icon(Icons.view_list_rounded, size: 18),
@@ -3192,6 +3051,18 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                           visualDensity: const VisualDensity(
                             horizontal: -2,
                             vertical: -2,
+                          ),
+                          backgroundColor:
+                              WidgetStateProperty.resolveWith<Color?>(
+                            (Set<WidgetState> states) {
+                              if (states.contains(WidgetState.focused)) {
+                                return Colors.black;
+                              }
+                              return null;
+                            },
+                          ),
+                          foregroundColor: WidgetStateProperty.all<Color?>(
+                            Colors.white,
                           ),
                         ),
                         icon: const Icon(Icons.playlist_add_rounded, size: 18),
@@ -3227,14 +3098,8 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                               return null;
                             },
                           ),
-                          foregroundColor:
-                              WidgetStateProperty.resolveWith<Color?>(
-                            (Set<WidgetState> states) {
-                              if (states.contains(WidgetState.focused)) {
-                                return Colors.white;
-                              }
-                              return null;
-                            },
+                          foregroundColor: WidgetStateProperty.all<Color?>(
+                            Colors.white,
                           ),
                         ),
                         icon: const Icon(Icons.system_update_rounded, size: 18),
@@ -3624,7 +3489,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                       setState(() {
                         _isNowMode = false;
                         _isScanningNowMode = false;
-                        _status = 'Modalità programmazione attiva.';
                       });
                       return;
                     }
@@ -3764,7 +3628,7 @@ class _VideoBHomePageState extends State<VideoBHomePage>
                 _entryUrlController.selection = TextSelection.collapsed(
                   offset: pastedText.length,
                 );
-                setState(() {});
+
               },
               icon: const Icon(Icons.content_paste_go_rounded),
             ),
@@ -3891,7 +3755,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       _isScanningNowMode = true;
       _nowScanCompleted = 0;
       _nowScanTotal = entries.length;
-      _status = 'Preparazione modalità Link...';
     });
 
     for (final _ in entries) {
@@ -3910,9 +3773,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
 
     setState(() {
       _isScanningNowMode = false;
-      _status = _nowScanTotal == 0
-          ? 'Nessun link da analizzare.'
-          : 'Modalità Link pronta.';
     });
   }
 
@@ -3924,10 +3784,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
       }
     }
     return entry.url.trim();
-  }
-
-  String _normalizedEntryPreviewSourceUrl(_VideoEntry entry) {
-    return _entryPreviewSourceUrl(entry).trim().toLowerCase();
   }
 
   String _compactEntryLinkLabel(_VideoEntry entry) {
@@ -4658,20 +4514,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
     );
   }
 
-  String _formatDateTime(DateTime dateTime) {
-    final day = dateTime.day.toString().padLeft(2, '0');
-    final month = dateTime.month.toString().padLeft(2, '0');
-    final hour = dateTime.hour.toString().padLeft(2, '0');
-    final minute = dateTime.minute.toString().padLeft(2, '0');
-    return '$day/$month $hour:$minute';
-  }
-
-  String _formatItalianDate(DateTime dateTime) {
-    final weekday = _weekdayLabels[dateTime.weekday % 7];
-    final month = _monthLabels[dateTime.month - 1];
-    return '$weekday ${dateTime.day} $month';
-  }
-
   String _formatItalianDateTime(DateTime dateTime) {
     final month = _monthLabels[dateTime.month - 1];
     if (dateTime.hour == 0 && dateTime.minute == 0 && dateTime.second == 0) {
@@ -4746,37 +4588,6 @@ class _VideoBHomePageState extends State<VideoBHomePage>
     }
   }
 
-  Color _sportBackground(String? sportLabel) {
-    switch (sportLabel) {
-      case 'Calcio':
-        return const Color(0xFF163A1F);
-      case 'Basket':
-        return const Color(0xFF4A2B16);
-      case 'Tennis':
-        return const Color(0xFFC96A4A);
-      case 'Golf':
-        return const Color(0xFF183B2B);
-      case 'Football Americano':
-        return const Color(0xFF3B2418);
-      case 'Hockey':
-        return const Color(0xFF183245);
-      case 'Baseball':
-        return const Color(0xFF452A2A);
-      case 'Rugby':
-        return const Color(0xFF403018);
-      case 'Volley':
-        return const Color(0xFF3C2A4A);
-      case 'Pallamano':
-        return const Color(0xFF4A3318);
-      case 'Motori':
-        return const Color(0xFF4A1818);
-      case 'Boxe':
-      case 'MMA':
-        return const Color(0xFF3E1823);
-      default:
-        return Colors.white.withValues(alpha: 0.05);
-    }
-  }
 }
 
 List<String> _extractFootballTeams(String title) {
@@ -4831,7 +4642,7 @@ String _cleanFootballTeamName(String value) {
     }
     final parts = cleaned.split(separator);
     final tail = parts.last.trim();
-    if (tail.split(' ').length >= 1) {
+    if (tail.split(' ').isNotEmpty) {
       cleaned = tail;
     }
   }
@@ -5182,13 +4993,6 @@ class _ExternalPlayerChoice {
 }
 
 enum _PlayerMode { internal, external }
-
-extension on _PlayerMode {
-  String get label => switch (this) {
-        _PlayerMode.internal => 'Player interno',
-        _PlayerMode.external => 'Player esterno',
-      };
-}
 
 class _CreateListPage extends StatefulWidget {
   const _CreateListPage();
@@ -5616,41 +5420,6 @@ class _SystemEditorField extends StatelessWidget {
   }
 }
 
-class _ChannelButton extends StatelessWidget {
-  const _ChannelButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFF050505),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.play_circle_outline_rounded,
-                size: 14, color: Colors.white70),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 12, color: Colors.white),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
     required this.title,
@@ -5712,7 +5481,6 @@ class _SectionCard extends StatelessWidget {
     );
   }
 }
-
 
 /// Ricostruisce il figlio solo quando cambia lo stato di focus di [entryId],
 /// evitando di ridisegnare tutte le schede a ogni movimento del telecomando.

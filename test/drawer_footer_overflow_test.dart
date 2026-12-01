@@ -79,7 +79,6 @@ void main() {
       for (final width in widths) {
         for (final scale in scales) {
           testWidgets('fitted=$useFitted pad=${entry.key} w=$width scale=$scale', (tester) async {
-            final errors = <FlutterErrorDetails>[];
             await tester.pumpWidget(buildFooter(
               drawerWidth: width,
               padding: entry.value,
